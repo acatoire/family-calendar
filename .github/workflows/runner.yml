@@ -1,12 +1,9 @@
 name: Calendar update
 
-# Controls when the action will run. Workflow runs when manually triggered using the UI
-# or API.
 on:
-  schedule:
-  - cron: "0 0 * * *" # At the end of every day
-
-  workflow_dispatch:  # workflow_dispatch = can be triggered manually
+  # Controls when the action will run.
+  # Workflow runs when manually triggered using the UI or API
+  workflow_dispatch:
     # Inputs the workflow accepts.
     inputs:
       YEAR_REQUEST:
