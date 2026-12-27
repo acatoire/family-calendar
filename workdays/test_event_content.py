@@ -30,6 +30,26 @@ class TestEventUsage(unittest.TestCase):
         self.assertEqual(False, test_day.is_off)
         self.assertEqual(1, test_day.color)
 
+    def test_default_color(self):
+        """Omitting the color inherits the calendar color."""
+        self.assertIsNone(WorkDay(None, None, "day off").color)
+        self.assertIsNone(WorkDay(None, None, "day off", color=None).color)
+
+    def test_valid_event_colors(self):
+        """Keep each supported event color ID as an integer."""
+        for color in range(1, 12):
+            with self.subTest(color=color):
+                day = WorkDay(None, None, "day off", color=color)
+                self.assertEqual(color, day.color)
+                self.assertIsInstance(day.color, int)
+
+    def test_invalid_event_colors(self):
+        """Reject out-of-range IDs and non-integers, including booleans."""
+        for color in (-1, 0, 12, "1", 1.0, 1.5, True, False):
+            with self.subTest(color=color):
+                with self.assertRaisesRegex(ValueError, "color"):
+                    WorkDay(None, None, "day off", color=color)
+
 
 if __name__ == '__main__':
     unittest.main()
