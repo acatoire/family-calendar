@@ -18,7 +18,11 @@ class WorkDay:
                  is_off: bool = False,
                  color: int = None):
 
-        # TODO #10 add color validation (with test)
+        # https://google-calendar-simple-api.readthedocs.io/en/latest/colors.html#list-event-colors
+        if color is not None and (
+                isinstance(color, bool) or not isinstance(color, int) or not 1 <= color <= 11):
+            raise ValueError("color must be None or an integer from 1 to 11")
+
         self.start = start
         self.end = end
         self.comment = comment
