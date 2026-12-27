@@ -7,6 +7,8 @@ import sys
 from copy import copy
 from datetime import date, datetime, timedelta
 from time import sleep
+from typing import Optional
+from zoneinfo import ZoneInfo
 
 from googleapiclient.errors import HttpError
 from google.oauth2 import service_account
@@ -31,19 +33,24 @@ except AttributeError:
 
 
 MAX_OFF_DAYS = 30
+CALENDAR_TIMEZONE = "Europe/Paris"
 
 
 class Service:  # pylint: disable=too-many-instance-attributes
     def __init__(self,
                  year: str,
                  month: int,
-                 user: str):
+                 user: str,
+                 from_month: Optional[int] = None):
         """
 
         :param year:
         :param month: The month to read or 0 for the full year
         :param user: The user to read
+        :param from_month: First month to replace for a yearly update
         """
+        if from_month is not None and (month or not 1 <= from_month <= 12):
+            raise ValueError("from_month must be 1 to 12 and requires a yearly update")
         self.use_local = False
         self.keyfile_dict = None
 
@@ -51,6 +58,7 @@ class Service:  # pylint: disable=too-many-instance-attributes
         self._gspread_client = None
 
         self.looked_month = month
+        self.from_month = from_month
         self.year = int(year)
         self.looked_user = user
         self.calendar_id = ''
@@ -112,18 +120,25 @@ class Service:  # pylint: disable=too-many-instance-attributes
 
     def delete_events(self, year: int, month: int):
         print("Delete old events")
-        # TODO #17 Add the possibility to delete only starting on current month.
         # TODO #6 Delete only needed ones.
         start_month, end_month, end_year = calculate_dates(year, month)
+        if self.from_month:
+            start_month = self.from_month
         print(f"The app will delete events from 01/{start_month}/{year} to 01/{end_month}/{end_year}")
         print(f"In calendar: {self.calendar_id} for user: {self.looked_user}")
 
         event_list = self._calendar.get_events(time_min=datetime(year, start_month, 1),
-                                               time_max=datetime(end_year, end_month, 1))
+                                               time_max=datetime(end_year, end_month, 1),
+                                               timezone=CALENDAR_TIMEZONE if self.from_month else None)
         window_start = date(year, start_month, 1)
+        window_end = date(end_year, end_month, 1)
+        if self.from_month:
+            # Check for conflicts before making the first change to the calendar.
+            event_list = list(event_list)
+            self._keep_previous_days_off(event_list, window_start)
         for event in event_list:
-            event_start = event.start.date() if isinstance(event.start, datetime) else event.start
-            if event_start < window_start:
+            event_start = self._event_date(event.start)
+            if not window_start <= event_start < window_end:
                 # Overlapping event starting in the previous period (e.g. night shift on 31/12): keep it
                 continue
             if event.creator:
@@ -137,6 +152,30 @@ class Service:  # pylint: disable=too-many-instance-attributes
                         sleep(10)
                         print(f"Delete : {event}")
                         self._calendar.delete_event(event)
+
+    def _event_date(self, start):
+        if not isinstance(start, datetime):
+            return start
+        if self.from_month and start.tzinfo:
+            start = start.astimezone(ZoneInfo(CALENDAR_TIMEZONE))
+        return start.date()
+
+    def _keep_previous_days_off(self, events, window_start):
+        """Avoid recreating the tail of an OFF block that began before the update."""
+        for event in events:
+            if not event.creator or event.creator.email != self.keyfile_dict.get('client_email'):
+                continue
+            if (isinstance(event.start, datetime) or event.start >= window_start
+                    or event.summary != "OFF" or event.end <= window_start):
+                continue
+            remaining = []
+            for item in self.event_list:
+                day = self._event_date(item.start)
+                if day >= event.end:
+                    remaining.append(item)
+                elif not self.work_days.is_off(item):
+                    raise ValueError(f"Shift on {day} overlaps a previous OFF block. Run a full-year update.")
+            self.event_list = remaining
 
     def print_events(self):
         print("Event list")
@@ -211,6 +250,9 @@ class Service:  # pylint: disable=too-many-instance-attributes
                     print(f"WARNING: skip {element_date}, not in year {self.year} of the spreadsheet")
                     continue
 
+                if self.from_month and element_date.month < self.from_month:
+                    continue
+
                 if self.looked_month:
                     # Update only month
                     if element_date.month == self.looked_month:
@@ -270,8 +312,7 @@ def add_events(event_1: Event, event_2: Event):
         new_event.end = event_2.end + timedelta(days=1)
         # Keep only the last MAX_OFF_DAYS days of a long off zone
         earliest_start = new_event.end - timedelta(days=MAX_OFF_DAYS)
-        if new_event.start < earliest_start:
-            new_event.start = earliest_start
+        new_event.start = max(new_event.start, earliest_start)
         new_event.color_id = event_1.color_id
 
         return new_event

@@ -1,6 +1,16 @@
 # family-calendar
 A manager for my complicated family calendar
 
+## Update from the current month
+
+Run `python app.py YEAR 0 USER --from-current-month` to replace events from the
+first day of this month (Europe/Paris) through December. Past years are skipped
+and future years are updated in full. Omit the flag for a full-year update,
+or use a month number from 1 to 12 instead of 0 to replace just that month.
+
+Overnight shifts and days off starting in an earlier month are kept. If a new
+shift overlaps a preserved OFF block, the update stops before deleting events.
+
 # technical
 
 The project uses:

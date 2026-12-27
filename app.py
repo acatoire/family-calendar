@@ -10,7 +10,8 @@ https://github.com/kuzmoyev/google-calendar-simple-api
 
 from datetime import datetime
 from sys import argv
-from calendar_service.calendar_service import Service
+from zoneinfo import ZoneInfo
+from calendar_service.calendar_service import CALENDAR_TIMEZONE, Service
 
 # TODO #2 use logging
 
@@ -42,12 +43,22 @@ def main():
         month = 1
         user = 'Aurore'  # Supported values are ['Aurélie', 'Axel', 'Aurore']
 
+    from_month = None
+    if argv[4:] or "--from-current-month" in argv:
+        if argv[4:] != ["--from-current-month"] or month != 0:
+            raise ValueError("Usage: python app.py YEAR 0 USER --from-current-month")
+        today = datetime.now(ZoneInfo(CALENDAR_TIMEZONE))
+        if year < today.year:
+            print(f"No months left to update in {year}")
+            return
+        from_month = today.month if year == today.year else 1
+
     sheet_name = f"{year}"
 
     print(f"Work on {user} calendar with year {year} and month {month}")
     calendar_service = Service(sheet_name,
                                month,
-                               user)
+                               user, from_month=from_month)
 
     if calendar_service.need_update():
 
